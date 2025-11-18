@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <title>Mini Gioco 3D tipo Platform</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    body {
+      margin: 0;
+      overflow: hidden;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: radial-gradient(circle at top, #1e2746 0, #050814 60%);
+      color: #fff;
+    }
+
+    #hud {
+      position: fixed;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(0, 0, 0, 0.55);
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 13px;
+      display: flex;
+      gap: 14px;
+      align-items: center;
+      z-index: 10;
+      backdrop-filter: blur(6px);
+      border: 1px solid rgba(255,255,255,0.12);
+      box-shadow: 0 0 20px rgba(0,0,0,0.4);
+    }
+
+    #hud span {
+      opacity: 0.9;
+    }
+
+    #msg {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(0, 0, 0, 0.65);
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 14px;
+      z-index: 10;
+      backdrop-filter: blur(6px);
+      border: 1px solid rgba(255,255,255,0.15);
+      box-shadow: 0 0 25px rgba(0,0,0,0.6);
+      display: none;
+    }
+
+    canvas {
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <div id="hud">
+    <span><strong>W / S / A / D</strong> → muovi</span>
+    <span><strong>SPAZIO</strong> → salta</span>
+    <span><strong>R</strong> → ricomincia</span>
+  </div>
+  <div id="msg"></div>
+
+  <!-- THREE.js da CDN -->
+  <script src="https://unpkg.com/three@0.161.0/build/three.min.js"></script>
+  <script src="https://unpkg.com/three@0.161.0/examples/js/loaders/GLTFLoader.js"></script>
+
+  <script>
+    // Controllo che THREE sia caricato
+    if (!window.THREE) {
+      document.body.innerHTML = '<p style="color:white;padding:20px;font-family:system-ui">Errore nel caricare Three.js. Verifica la connessione o apri il file in un browser moderno.</p>';
+    } else {
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x050814);
+
+      const camera = new THREE.PerspectiveCamera(
+        60,
+        window.innerWidth / window.innerHeight,
+        0.1,
+        1000
+      );
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.shadowMap.enabled = true;
+      document.body.appendChild(renderer.domElement);
+
+      // LUCI
+      const ambient = new THREE.AmbientLight(0xffffff, 0.4);
+      scene.add(ambient);
+
+      const dirLight = new THREE.DirectionalLight(0xffffff, 0.9);
+      dirLight.position.set(5, 10, 4);
+      dirLight.castShadow = true;
+      dirLight.shadow.mapSize.width = 1024;
+      dirLight.shadow.mapSize.height = 1024;
+      scene.add(dirLight);
+
+      // PIANO (terreno tipo piattaforma)
+      const groundGeo = new THREE.BoxGeometry(40, 1, 10);
+      const groundMat = new THREE.MeshStandardMaterial({
+        color: 0x1b5e20,
+        metalness: 0.1,
+        roughness: 0.6,
+      });
+      const ground = new THREE.Mesh(groundGeo, groundMat);
+      ground.position.set(0, -0.5, 0);
+      ground.receiveShadow = true;
+      scene.add(ground);
+
+      // PIATTAFORME SOSPESE
+      const platforms = [];
+      const platMat = new THREE.MeshStandardMaterial({
+        color: 0x4caf50,
+        metalness: 0.2,
+        roughness: 0.5,
+      });
+
+      function addPlatform(x, y, z, w = 4, d = 4) {
+        const geo = new THREE.BoxGeometry(w, 0.7, d);
+        const mesh = new THREE.Mesh(geo, platMat.clone());
+        mesh.position.set(x, y, z);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        scene.add(mesh);
+        platforms.push(mesh);
+      }
+
+      addPlatform(5, 1.5, 0, 4, 4);
+      addPlatform(12, 3, 0, 4, 4);
+      addPlatform(19, 4.5, 0, 4, 4);
+      addPlatform(26, 6, 0, 4, 4);
+
+      // GIOCATORE - personaggio 3D (modello realistico di esempio)
+      const player = new THREE.Object3D();
+      player.position.set(-17, 0.75, 0);
+      scene.add(player);
+
+      let playerModel = null;
+
+      // Carichiamo un modello 3D di esempio (Robot umanoidale) da threejs.org
+      const loader = new THREE.GLTFLoader();
+      loader.load(
+        'https://threejs.org/examples/models/gltf/RobotExpressive/RobotExpressive.glb',
+        (gltf) => {
+          playerModel = gltf.scene;
+          playerModel.traverse((obj) => {
+            if (obj.isMesh) {
+              obj.castShadow = true;
+              obj.receiveShadow = true;
+            }
+          });
+          playerModel.scale.set(0.9, 0.9, 0.9);
+          player.add(playerModel);
+        },
+        undefined,
+        (error) => {
+          console.error('Errore nel caricamento del modello 3D:', error);
+        }
+      );
+
+      // "FINE" LIVELLO: PORTALE LUMINOSO
+      const portalGeo = new THREE.TorusGeometry(1, 0.15, 16, 64);
+      const portalMat = new THREE.MeshStandardMaterial({
+        color: 0x00e5ff,
+        emissive: 0x00bcd4,
+        emissiveIntensity: 0.8,
+        metalness: 0.6,
+        roughness: 0.2,
+      });
+      const portal = new THREE.Mesh(portalGeo, portalMat);
+      portal.position.set(30, 1.5, 0);
+      portal.rotation.y = Math.PI / 2;
+      portal.castShadow = true;
+      scene.add(portal);
+
+      // CONTROLLI
+      const keys = { w: false, a: false, s: false, d: false, space: false };
+      let canJump = false;
+
+      window.addEventListener('keydown', (e) => {
+        if (e.code === 'KeyW' || e.code === 'ArrowUp') keys.w = true;
+        if (e.code === 'KeyS' || e.code === 'ArrowDown') keys.s = true;
+        if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.a = true;
+        if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.d = true;
+        if (e.code === 'Space') keys.space = true;
+        if (e.code === 'KeyR') resetPlayer();
+      });
+
+      window.addEventListener('keyup', (e) => {
+        if (e.code === 'KeyW' || e.code === 'ArrowUp') keys.w = false;
+        if (e.code === 'KeyS' || e.code === 'ArrowDown') keys.s = false;
+        if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.a = false;
+        if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.d = false;
+        if (e.code === 'Space') keys.space = false;
+      });
+
+      // FISICA SEMPLICE
+      let vel = new THREE.Vector3();
+      const moveSpeed = 0.12;
+      const jumpForce = 0.28;
+      const gravity = -0.015;
+
+      let gameOver = false;
+      let gameWin = false;
+      const msg = document.getElementById('msg');
+
+      function showMessage(text, color = '#ffffff') {
+        msg.textContent = text;
+        msg.style.color = color;
+        msg.style.display = 'block';
+      }
+
+      function hideMessage() {
+        msg.style.display = 'none';
+      }
+
+      function resetPlayer() {
+        player.position.set(-17, 0.3, 0);
+        vel.set(0, 0, 0);
+        gameOver = false;
+        gameWin = false;
+        hideMessage();
+      }
+
+      // Camera terza persona dietro il cubo
+      function updateCamera() {
+        const camOffset = new THREE.Vector3(-4, 3, 6); // dietro e un po' in alto
+        const targetPos = player.position.clone().add(camOffset);
+        camera.position.lerp(targetPos, 0.12);
+        camera.lookAt(player.position.x, player.position.y + 0.8, player.position.z);
+      }
+
+      // Collisione AABB (asse X/Z) e Y semplificata
+      function checkGroundAndPlatforms() {
+        let onGround = false;
+
+        // Terreno principale (y = 0)
+        if (player.position.y <= 0.75 &&
+            player.position.x >= -20 && player.position.x <= 20 &&
+            Math.abs(player.position.z) <= 5) {
+          onGround = true;
+          player.position.y = 0.75;
+          vel.y = 0;
+        }
+
+        // Piattaforme
+        for (const p of platforms) {
+          const px = player.position.x;
+          const py = player.position.y;
+          const pz = player.position.z;
+
+          const halfX = p.geometry.parameters.width / 2;
+          const halfZ = p.geometry.parameters.depth / 2;
+          const topY = p.position.y + 0.5; // un po' sopra
+
+          const insideX = px >= p.position.x - halfX - 0.4 && px <= p.position.x + halfX + 0.4;
+          const insideZ = pz >= p.position.z - halfZ - 0.4 && pz <= p.position.z + halfZ + 0.4;
+          const closeY = py >= topY - 0.4 && py <= topY + 0.4;
+
+          if (insideX && insideZ && vel.y <= 0 && closeY) {
+            onGround = true;
+            player.position.y = topY + 0.75;
+            vel.y = 0;
+          }
+        }
+
+        canJump = onGround;
+      }
+
+      function checkPortal() {
+        const dist = player.position.distanceTo(portal.position);
+        if (dist < 1.4 && !gameWin) {
+          gameWin = true;
+          showMessage('Hai raggiunto il portale! Premi R per ricominciare.', '#00e676');
+        }
+      }
+
+      function checkFall() {
+        if (player.position.y < -5 && !gameOver && !gameWin) {
+          gameOver = true;
+          showMessage('Sei caduto nel vuoto! Premi R per riprovare.', '#ff5252');
+        }
+      }
+
+      // ANIMAZIONE PORTALE
+      let portalTime = 0;
+
+      function animate() {
+        requestAnimationFrame(animate);
+
+        if (!gameOver && !gameWin) {
+          // Input movimento piano XZ
+          const dir = new THREE.Vector3();
+          if (keys.w) dir.z -= 1;
+          if (keys.s) dir.z += 1;
+          if (keys.a) dir.x -= 1;
+          if (keys.d) dir.x += 1;
+          dir.normalize();
+
+          vel.x = dir.x * moveSpeed;
+          vel.z = dir.z * moveSpeed;
+
+          // Gravità
+          vel.y += gravity;
+
+          // Salto
+          if (keys.space && canJump) {
+            vel.y = jumpForce;
+            canJump = false;
+          }
+
+          // Aggiorna posizione
+          player.position.add(vel);
+
+          // Vincolo laterale (canale)
+          if (player.position.z > 3) player.position.z = 3;
+          if (player.position.z < -3) player.position.z = -3;
+
+          // Controllo terreno/piattaforme
+          checkGroundAndPlatforms();
+          checkPortal();
+          checkFall();
+        }
+
+        updateCamera();
+
+        // Anima portale
+        portalTime += 0.02;
+        portal.rotation.z = portalTime * 0.7;
+
+        renderer.render(scene, camera);
+      }
+
+      // Posizione iniziale camera
+      camera.position.set(-10, 4, 10);
+      camera.lookAt(player.position);
+
+      // Resize
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+
+      animate();
+    }
+  </script>
+</body>
+</html>
